@@ -13,10 +13,11 @@ return [
     'disruptions_api_url' => env('NS_DISRUPTIONS_API_URL', 'https://gateway.apiportal.ns.nl/disruptions'),
 
     /**
-     * Stations API Url of NS. The old stations endpoint of the Reisinformatie API
-     * (https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/stations) is deprecated.
+     * Stations API Url of NS. Null uses the stations endpoint of the Reisinformatie API,
+     * which NS has deprecated. Set it to https://gateway.apiportal.ns.nl/nsapp-stations/v2
+     * to use the NS-APP Stations API, which will be the default in 2.0.
      */
-    'stations_api_url' => env('NS_STATIONS_API_URL', 'https://gateway.apiportal.ns.nl/nsapp-stations/v2'),
+    'stations_api_url' => env('NS_STATIONS_API_URL'),
 
     /**
      * Cache GET responses for this many seconds. 0 disables caching.

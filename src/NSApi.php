@@ -40,21 +40,21 @@ class NSApi
     protected $disruptionsApiUrl;
 
     /**
-     * Stations API Url of NS
+     * Stations API Url of NS. Null uses the stations endpoint of the API Url.
      *
-     * @var string
+     * @var string|null
      */
     protected $stationsApiUrl;
 
     /**
      * Cache for GET responses, if enabled
      */
-    protected ?Cache $cache = null;
+    private ?Cache $cache = null;
 
     /**
      * Seconds to cache GET responses
      */
-    protected int $cacheTtl = 0;
+    private int $cacheTtl = 0;
 
     /**
      * NSApi constructor.
@@ -73,8 +73,9 @@ class NSApi
         $this->apiKey = $apiKey ?? $this->readConfig('nsapi.api_key', '');
         $this->apiUrl = $apiUrl ?? $this->readConfig('nsapi.api_url', 'https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/');
         $this->disruptionsApiUrl = $disruptionsApiUrl ?? $this->readConfig('nsapi.disruptions_api_url', 'https://gateway.apiportal.ns.nl/disruptions');
-        $this->stationsApiUrl = $stationsApiUrl ?? $this->readConfig('nsapi.stations_api_url', 'https://gateway.apiportal.ns.nl/nsapp-stations/v2');
+        $this->stationsApiUrl = $stationsApiUrl ?? $this->readConfig('nsapi.stations_api_url');
         $this->guzzle = $client ?? $this->setupGuzzleClient();
+        $this->setupCacheFromConfig();
     }
 
     /**
@@ -92,11 +93,28 @@ class NSApi
 
     protected function readConfig(string $key, $default = null)
     {
-        if (function_exists('\\config')) {
-            return \config($key) ?? $default;
+        if (!function_exists('\\config')) {
+            return $default;
         }
 
-        return $default;
+        $value = \config($key);
+
+        // An empty environment variable gives '', which should not disable a timeout or URL.
+        return $value === null || $value === '' ? $default : $value;
+    }
+
+    /**
+     * Use the configured cache when running in a Laravel application with nsapi.cache_ttl set.
+     */
+    protected function setupCacheFromConfig(): void
+    {
+        $ttl = (int) $this->readConfig('nsapi.cache_ttl', 0);
+
+        if ($ttl <= 0 || !function_exists('\\app') || !\app()->bound('cache')) {
+            return;
+        }
+
+        $this->setCache(\app('cache')->store($this->readConfig('nsapi.cache_store')), $ttl);
     }
 
     /**

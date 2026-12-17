@@ -31,7 +31,7 @@ Environment variables:
 - `NS_SUBSCRIPTION_KEY`
 - `NS_API_URL` (default: `https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/`)
 - `NS_DISRUPTIONS_API_URL` (default: `https://gateway.apiportal.ns.nl/disruptions`)
-- `NS_STATIONS_API_URL` (default: `https://gateway.apiportal.ns.nl/nsapp-stations/v2`)
+- `NS_STATIONS_API_URL` (default: none, which uses the stations endpoint of `NS_API_URL`)
 - `NS_API_CACHE_TTL` (default: `0`, no caching)
 - `NS_API_CACHE_STORE` (default: your default cache store)
 - `NS_API_CONNECT_TIMEOUT` (default: `10`)
@@ -56,9 +56,9 @@ $stations = $api->getStations();
 $stations = $api->getStations(5, 'utrecht', ['nl']);
 ```
 
-NS only applies a limit to searches, so without a search term this returns every station.
+NS only applies a limit to searches, so without a search term this returns every station. A search returns at most 10 stations unless you pass a higher limit.
 
-Stations come from the NS-APP Stations API, because NS has deprecated the stations endpoint of the Reisinformatie API. Your subscription needs access to it; to use the old endpoint, set `NS_STATIONS_API_URL=https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/stations`.
+NS has deprecated the stations endpoint of the Reisinformatie API. To use the NS-APP Stations API instead, set `NS_STATIONS_API_URL=https://gateway.apiportal.ns.nl/nsapp-stations/v2`; your subscription needs access to that API. It will become the default in 2.0.
 
 ### Departures by station code
 
@@ -83,11 +83,11 @@ $advice = $api->getTrips('ut', 'asd', [
 ]);
 ```
 
-This calls `/api/v3/trips` of the Reisinformatie API and returns the decoded response. See the NS documentation for the other options.
+This calls `/api/v3/trips` of the Reisinformatie API and returns the decoded response. See the NS documentation for the other options. Pass lists as arrays; they are sent as repeated parameters. The URL is resolved relative to `NS_API_URL`, so a custom value must end in a version segment such as `/api/v2/`.
 
 ### Caching
 
-NS allows external, non-paying users 300 requests per 5 minutes, and answers `429` above that. To cache successful GET responses, set `NS_API_CACHE_TTL` to a number of seconds. Without Laravel, call `$api->setCache($cacheRepository, 60)`.
+NS allows external, non-paying users 300 requests per 5 minutes, and answers `429` above that. To cache successful GET responses, set `NS_API_CACHE_TTL` to a number of seconds. Errors and responses that are not JSON are not cached. Without Laravel, call `$api->setCache($cacheRepository, 60)`.
 
 ### Disruptions API (v3)
 

@@ -17,6 +17,7 @@ trait ManagesStations
      * Get all stations, or search them by name.
      *
      * NS only applies the limit to searches, so without a query this returns every station.
+     * A search returns at most 10 stations unless you pass a higher limit.
      *
      * @param int $limit
      * @param string|null $query Name to search for, at least 2 characters
@@ -25,7 +26,7 @@ trait ManagesStations
      */
     public function getStations(int $limit = 0, ?string $query = null, array $countryCodes = [])
     {
-        $stations = $this->get($this->stationsApiUrl, array_filter([
+        $stations = $this->get($this->stationsApiUrl ?? 'stations', array_filter([
             'q' => $query,
             'countryCodes' => implode(',', $countryCodes),
             'limit' => $limit > 0 ? $limit : null,
@@ -67,7 +68,8 @@ trait ManagesStations
      *
      * Returns the decoded travel advice; see the Reisinformatie API documentation of
      * /api/v3/trips for the response and for other options, such as dateTime,
-     * searchForArrival and viaStation.
+     * searchForArrival and viaStation. The URL is resolved relative to the API Url,
+     * so a custom NS_API_URL must end in a version segment such as /api/v2/.
      *
      * @param string $fromStation Station code of the origin, such as 'UT'
      * @param string $toStation Station code of the destination, such as 'ASD'
