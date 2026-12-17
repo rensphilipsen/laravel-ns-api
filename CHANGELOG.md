@@ -1,6 +1,19 @@
 # Changelog
 All notable changes to `laravel-ns-api` will be documented in this file
 
+## 1.2.1 - Unreleased
+- Fixed `getStations()`, `getArrivalsByStationCode()` and `getDeparturesByStationCode()` sending no query parameters. This was broken in 1.2.0.
+- Fixed `getDelay()` returning fractions of a minute, and reporting early trains as delayed on Laravel 10. It now returns whole minutes.
+- Fixed request timeouts on Guzzle 8 throwing `FailedActionException` instead of `TimeoutException`.
+- Fixed `getDisruption()` rejecting the upper-case types that the API returns.
+- Fixed boolean query values being sent as `1` and `0` instead of `true` and `false`.
+- Fixed `post()`, `put()` and `delete()` overriding or conflicting with a body passed in the options.
+- Fixed `NS_API_URL` losing its last path segment when it had no trailing slash.
+- Config values that are `null` now use the default. Use `0` for no timeout.
+- Unexpected API responses now throw package exceptions instead of a `TypeError`.
+- `getCode()` on `FailedActionException` and on the generic `Exception` now returns the HTTP status.
+- Raised the minimum Guzzle versions to 7.19.1 and 8.8.1 because of security advisories.
+
 ## 1.2.0 - 2026-08-26
 - Added compatibility with `guzzlehttp/guzzle:^8.0` while keeping support for `^7.8`.
 - Added explicit support for PHP 8.5 and Laravel 13 (`illuminate/support:^13`).

@@ -114,6 +114,11 @@ class Arrival
         $this->status = $attributes['arrivalStatus'] ?? null;
     }
 
+    /**
+     * Get the delay in whole minutes, or null when there is none.
+     *
+     * @return int|null
+     */
     public function getDelay()
     {
         if ($this->plannedDateTime === null || $this->actualDateTime === null) {
@@ -122,7 +127,8 @@ class Arrival
 
         $plannedDateTime = Carbon::parse($this->plannedDateTime);
         $actualDateTime = Carbon::parse($this->actualDateTime);
-        $difference = $plannedDateTime->diffInMinutes($actualDateTime);
+        $difference = (int) $plannedDateTime->diffInMinutes($actualDateTime, false);
+
         return $difference > 0 ? $difference : null;
     }
 }

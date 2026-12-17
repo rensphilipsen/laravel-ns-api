@@ -32,6 +32,8 @@ trait ManagesDisruptions
      */
     public function getDisruption(string $type, string $id, ?string $acceptLanguage = null)
     {
+        // The API returns types in upper case, but expects lower case in the path.
+        $type = strtolower($type);
         $this->guardDisruptionType($type);
 
         return $this->get(

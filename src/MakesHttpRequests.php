@@ -6,7 +6,9 @@ use Exception;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\NetworkException;
 use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\ResponseTimeoutException;
 use Psr\Http\Message\ResponseInterface;
 use RensPhilipsen\NSApi\Exceptions\TimeoutException;
 use RensPhilipsen\NSApi\Exceptions\NotFoundException;
@@ -29,10 +31,17 @@ trait MakesHttpRequests
      */
     public function get(string $uri, array $query = [], array $headers = [])
     {
-        return $this->request('GET', $uri, [
-            'query' => $query,
-            'headers' => $headers,
-        ]);
+        $options = ['headers' => $headers];
+
+        // Guzzle's query option, even when empty, replaces any query string in the URI.
+        if ($query !== []) {
+            $options['query'] = array_map(
+                static fn ($value) => is_bool($value) ? ($value ? 'true' : 'false') : $value,
+                $query
+            );
+        }
+
+        return $this->request('GET', $uri, $options);
     }
 
     /**
@@ -47,9 +56,7 @@ trait MakesHttpRequests
      */
     public function post(string $uri, array $payload = [], array $options = [])
     {
-        if ($payload !== [] && !isset($options['form_params'], $options['json'], $options['multipart'], $options['body'])) {
-            $options['form_params'] = $payload;
-        }
+        $options = $this->withFormPayload($payload, $options);
 
         return $this->request('POST', $uri, $options);
     }
@@ -66,9 +73,7 @@ trait MakesHttpRequests
      */
     public function put(string $uri, array $payload = [], array $options = [])
     {
-        if ($payload !== [] && !isset($options['form_params'], $options['json'], $options['multipart'], $options['body'])) {
-            $options['form_params'] = $payload;
-        }
+        $options = $this->withFormPayload($payload, $options);
 
         return $this->request('PUT', $uri, $options);
     }
@@ -85,9 +90,7 @@ trait MakesHttpRequests
      */
     public function delete(string $uri, array $payload = [], array $options = [])
     {
-        if ($payload !== [] && !isset($options['form_params'], $options['json'], $options['multipart'], $options['body'])) {
-            $options['form_params'] = $payload;
-        }
+        $options = $this->withFormPayload($payload, $options);
 
         return $this->request('DELETE', $uri, $options);
     }
@@ -113,6 +116,23 @@ trait MakesHttpRequests
     }
 
     /**
+     * Send the payload as form data, unless the options already contain a body.
+     */
+    private function withFormPayload(array $payload, array $options): array
+    {
+        $hasBody = isset($options['form_params'])
+            || isset($options['json'])
+            || isset($options['multipart'])
+            || isset($options['body']);
+
+        if ($payload !== [] && !$hasBody) {
+            $options['form_params'] = $payload;
+        }
+
+        return $options;
+    }
+
+    /**
      * Make request to NS servers and return the response.
      *
      * @param string $verb
@@ -129,7 +149,7 @@ trait MakesHttpRequests
 
         try {
             $response = $this->guzzle->request($verb, $uri, $options);
-        } catch (ConnectException $exception) {
+        } catch (ConnectException | NetworkException | ResponseTimeoutException $exception) {
             throw new TimeoutException([
                 'message' => $exception->getMessage(),
             ]);
@@ -194,24 +214,42 @@ trait MakesHttpRequests
         $body = $this->decodeResponseBody($response);
 
         if ($statusCode === 422) {
-            throw new ValidationException(is_array($body) ? ($body['errors'] ?? $body) : []);
+            $errors = is_array($body) ? ($body['errors'] ?? $body) : [];
+
+            throw new ValidationException(is_array($errors) ? $errors : [$errors]);
         }
 
-        if ($statusCode === 404) {
-            $message = is_array($body) ? ($body['message'] ?? null) : null;
+        $message = $this->errorMessage($body);
 
+        if ($statusCode === 404) {
             throw new NotFoundException($message);
         }
 
-        if ($statusCode === 400 || $statusCode === 429) {
-            $message = is_array($body) ? ($body['message'] ?? json_encode($body)) : (string) $body;
+        $message ??= is_array($body) && $body !== [] ? json_encode($body) : null;
+        $message ??= is_string($body) ? $body : null;
+        $message = $message ?: sprintf('Request failed with status code %d.', $statusCode);
 
-            throw new FailedActionException($message ?: 'The request failed.');
+        if ($statusCode === 400 || $statusCode === 429) {
+            throw new FailedActionException($message, $statusCode);
         }
 
-        $message = is_array($body) ? ($body['message'] ?? json_encode($body)) : (string) $body;
+        throw new Exception($message, $statusCode);
+    }
 
-        throw new Exception($message ?: sprintf('Request failed with status code %d.', $statusCode));
+    /**
+     * Read the message from {"message": ...} or {"errors": [{"message": ...}]}.
+     *
+     * @param mixed $body
+     */
+    private function errorMessage($body): ?string
+    {
+        foreach ([$body['message'] ?? null, $body['errors'][0]['message'] ?? null] as $message) {
+            if (is_string($message) && $message !== '') {
+                return $message;
+            }
+        }
+
+        return null;
     }
 
     /**
