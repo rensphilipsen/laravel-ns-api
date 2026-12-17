@@ -6,7 +6,9 @@ Laravel wrapper for Nederlandse Spoorwegen APIs.
 
 - PHP: `^8.1` (including PHP 8.5)
 - Laravel / Illuminate Support: `^10.0 || ^11.0 || ^12.0 || ^13.0`
-- Guzzle: `^7.8 || ^8.0`
+- Guzzle: `^7.19.1 || ^8.8.1`
+
+Laravel 10 depends on Carbon 2, which has open security advisories. Recent Composer versions may refuse to install it.
 
 ## Installation
 
@@ -43,8 +45,10 @@ $api = new NSApi();
 ### Stations
 
 ```php
-$stations = $api->getStations(32);
+$stations = $api->getStations();
 ```
+
+NS only applies a limit to searches, so this returns every station.
 
 ### Departures by station code
 
@@ -63,15 +67,27 @@ $arrivals = $api->getArrivalsByStationCode('ut', 32);
 ```php
 // List disruptions/maintenance/calamities
 $disruptions = $api->getDisruptions([
-    'type' => 'disruption',
+    'type' => 'maintenance',
     'isActive' => true,
 ], 'nl');
 
 // Fetch one disruption by type and id
-$singleDisruption = $api->getDisruption('disruption', 'disruption-id', 'en');
+$singleDisruption = $api->getDisruption('calamity', 'calamity-id', 'en');
 
 // Fetch disruptions for a station
 $stationDisruptions = $api->getDisruptionsByStationCode('ut', 'en');
+```
+
+`type` is `disruption`, `maintenance` or `calamity`; leave it out to get all three. `isActive` limits maintenance to work that is happening now. These methods return plain arrays. NS only translates calamities, so other items may be in Dutch whatever language you ask for.
+
+### Other NS APIs
+
+`get()` also accepts a full URL, so you can call any NS API that your subscription key covers:
+
+```php
+$train = $api->get('https://gateway.apiportal.ns.nl/virtual-train-api/v1/trein/1234', [
+    'features' => 'drukte',
+]);
 ```
 
 ### Additional HTTP helpers
@@ -91,15 +107,17 @@ Non-2xx responses are mapped to package exceptions where applicable:
 - `404` => `NotFoundException`
 - `422` => `ValidationException`
 - `400` and `429` => `FailedActionException`
-- Connection failures => `TimeoutException`
+- Connection failures and timeouts => `TimeoutException`
 
-Other HTTP failures throw `Exception`.
+Other HTTP failures, such as `401` for an invalid key, throw `Exception`. For `FailedActionException` and `Exception`, `getCode()` returns the HTTP status.
+
+NS allows external, non-paying users 300 requests per 5 minutes on the Reisinformatie API and answers `429` above that, so cache responses where you can.
 
 ## Package maintenance
 
 This package includes GitHub automation for common package checks and releases:
 
-- CI workflow: tests matrix on PHP 8.4/8.5 with Guzzle 7 and 8 combinations.
+- CI workflow: tests PHP 8.1 to 8.5 and Laravel 10 to 13 with Guzzle 7 and 8.
 - Integrity workflow checks: `composer validate --strict` and `composer audit`.
 - Static analysis: `composer analyse` (PHPStan).
 - Coverage workflow: `composer test:coverage`, artifact upload, and optional Codecov upload.

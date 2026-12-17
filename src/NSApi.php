@@ -57,7 +57,7 @@ class NSApi
     protected function readConfig(string $key, $default = null)
     {
         if (function_exists('\\config')) {
-            return \config($key, $default);
+            return \config($key) ?? $default;
         }
 
         return $default;
@@ -73,7 +73,7 @@ class NSApi
         ];
 
         $options = [
-            'base_uri' => $this->apiUrl,
+            'base_uri' => rtrim($this->apiUrl, '/') . '/',
             'headers'  => $headers,
             'http_errors' => false,
             'connect_timeout' => (float) $this->readConfig('nsapi.connect_timeout', 10),

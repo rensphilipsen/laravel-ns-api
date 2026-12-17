@@ -2,6 +2,7 @@
 
 namespace RensPhilipsen\NSApi\Actions;
 
+use RensPhilipsen\NSApi\Exceptions\FailedActionException;
 use RensPhilipsen\NSApi\MakesHttpRequests;
 use RensPhilipsen\NSApi\TransformsCollections;
 use RensPhilipsen\NSApi\Resources\Arrival;
@@ -15,14 +16,15 @@ trait ManagesStations
     /**
      * Get all stations
      *
+     * NS only applies the limit to searches, so this normally returns every station.
+     *
      * @return mixed
      */
     public function getStations(int $limit = 0)
     {
-        return $this->transform(
-            $this->get("stations?limit=$limit"),
-            Station::class
-        );
+        $stations = $this->get('stations', $limit > 0 ? ['limit' => $limit] : []);
+
+        return $this->transform($this->guardList($stations), Station::class);
     }
 
     /**
@@ -34,10 +36,9 @@ trait ManagesStations
      */
     public function getArrivalsByStationCode(string $code, int $maxJourneys = 32)
     {
-        return $this->transform(
-            $this->get("arrivals?station=$code&maxJourneys=$maxJourneys")['arrivals'],
-            Arrival::class
-        );
+        $payload = $this->get('arrivals', ['station' => $code, 'maxJourneys' => $maxJourneys]);
+
+        return $this->transform($this->guardList($payload['arrivals'] ?? null), Arrival::class);
     }
 
     /**
@@ -49,9 +50,21 @@ trait ManagesStations
      */
     public function getDeparturesByStationCode(string $code, int $maxJourneys = 32)
     {
-        return $this->transform(
-            $this->get("departures?station=$code&maxJourneys=$maxJourneys")['departures'],
-            Departure::class
-        );
+        $payload = $this->get('departures', ['station' => $code, 'maxJourneys' => $maxJourneys]);
+
+        return $this->transform($this->guardList($payload['departures'] ?? null), Departure::class);
+    }
+
+    /**
+     * @param mixed $items
+     * @throws FailedActionException
+     */
+    private function guardList($items): array
+    {
+        if (!is_array($items)) {
+            throw new FailedActionException('Unexpected response from the NS API.');
+        }
+
+        return $items;
     }
 }

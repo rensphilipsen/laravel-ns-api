@@ -7,6 +7,9 @@ on:
       - main
       - develop
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: PHP ${{ matrix.php }} | Guzzle ${{ matrix.guzzle }} | Illuminate ${{ matrix.illuminate }}
@@ -15,14 +18,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - php: '8.4'
-            guzzle: '^7.8'
+          # Laravel 10 needs Carbon 2, which has open security advisories that
+          # Composer blocks by default. Allow it for this job only.
+          - php: '8.1'
+            guzzle: '^7.19.1'
             illuminate: '^10.0'
-          - php: '8.5'
-            guzzle: '^8.0'
+            no-blocking: '1'
+          - php: '8.2'
+            guzzle: '^7.19.1'
+            illuminate: '^11.0'
+          - php: '8.3'
+            guzzle: '^8.8.1'
+            illuminate: '^12.0'
+          - php: '8.4'
+            guzzle: '^8.8.1'
             illuminate: '^13.0'
           - php: '8.5'
-            guzzle: '^7.8'
+            guzzle: '^7.19.1'
+            illuminate: '^13.0'
+          - php: '8.5'
+            guzzle: '^8.8.1'
             illuminate: '^13.0'
 
     steps:
@@ -42,10 +57,12 @@ jobs:
       - name: Apply matrix dependency constraints
         run: |
           composer require --no-interaction --no-update \
-            guzzlehttp/guzzle:${{ matrix.guzzle }} \
-            illuminate/support:${{ matrix.illuminate }}
+            "guzzlehttp/guzzle:${{ matrix.guzzle }}" \
+            "illuminate/support:${{ matrix.illuminate }}"
 
       - name: Install dependencies for matrix
+        env:
+          COMPOSER_NO_BLOCKING: ${{ matrix.no-blocking || '0' }}
         run: composer update --with-all-dependencies
 
       - name: Run tests
@@ -122,6 +139,7 @@ jobs:
         with:
           name: clover-coverage
           path: coverage.xml
+          if-no-files-found: error
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
