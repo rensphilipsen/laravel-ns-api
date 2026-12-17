@@ -12,7 +12,14 @@ class NSApiServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__ . '/../config/nsapi.php', 'nsapi');
 
         $this->app->singleton(NSApi::class, function ($app) {
-            return new NSApi();
+            $api = new NSApi();
+            $ttl = (int) $app['config']->get('nsapi.cache_ttl', 0);
+
+            if ($ttl > 0) {
+                $api->setCache($app['cache']->store($app['config']->get('nsapi.cache_store')), $ttl);
+            }
+
+            return $api;
         });
 
         $this->app->alias(NSApi::class, 'ns-api');

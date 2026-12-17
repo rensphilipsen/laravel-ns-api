@@ -17,6 +17,8 @@ use RensPhilipsen\NSApi\Exceptions\FailedActionException;
 
 /**
  * @property \GuzzleHttp\ClientInterface $guzzle
+ * @property \Illuminate\Contracts\Cache\Repository|null $cache
+ * @property int $cacheTtl
  */
 trait MakesHttpRequests
 {
@@ -41,7 +43,13 @@ trait MakesHttpRequests
             );
         }
 
-        return $this->request('GET', $uri, $options);
+        if ($this->cache === null || $this->cacheTtl <= 0) {
+            return $this->request('GET', $uri, $options);
+        }
+
+        $key = 'nsapi:' . sha1(json_encode([$uri, $options]));
+
+        return $this->cache->remember($key, $this->cacheTtl, fn () => $this->request('GET', $uri, $options));
     }
 
     /**

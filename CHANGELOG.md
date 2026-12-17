@@ -1,6 +1,13 @@
 # Changelog
 All notable changes to `laravel-ns-api` will be documented in this file
 
+## 1.3.0 - Unreleased
+- `getStations()` now uses the NS-APP Stations API (`NS_STATIONS_API_URL`), because NS has deprecated the stations endpoint of the Reisinformatie API. Set `NS_STATIONS_API_URL=https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/stations` to keep using the old endpoint.
+- `getStations()` can search by name and filter by country code.
+- Added `getTrips()` for the trip planner.
+- Departures and arrivals now include `$messages` and `$journeyDetailRef`.
+- Optional caching of GET responses (`NS_API_CACHE_TTL`, `NS_API_CACHE_STORE`, `setCache()`).
+
 ## 1.2.1 - Unreleased
 - Fixed `getStations()`, `getArrivalsByStationCode()` and `getDeparturesByStationCode()` sending no query parameters. This was broken in 1.2.0.
 - Fixed `getDelay()` returning fractions of a minute, and reporting early trains as delayed on Laravel 10. It now returns whole minutes.

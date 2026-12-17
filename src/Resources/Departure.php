@@ -94,11 +94,26 @@ class Departure
 
 
     /**
-     * Status of the departure
+     * Status of the departure: ON_STATION, INCOMING, DEPARTED or UNKNOWN.
+     * Cancellation is reported separately in $cancelled.
      *
      * @var string
      */
     public $status;
+
+    /**
+     * Messages about the journey, such as disruptions or maintenance, as returned by the API
+     *
+     * @var array
+     */
+    public $messages = [];
+
+    /**
+     * Reference to the journey details
+     *
+     * @var string|null
+     */
+    public $journeyDetailRef;
 
     public function __construct(array $attributes)
     {
@@ -119,6 +134,8 @@ class Departure
         $this->product = isset($attributes['product']) && is_array($attributes['product']) ? new Product($attributes['product']) : null;
         $this->trainCategory = $attributes['trainCategory'] ?? null;
         $this->cancelled = $attributes['cancelled'] ?? null;
+        $this->messages = $attributes['messages'] ?? [];
+        $this->journeyDetailRef = $attributes['journeyDetailRef'] ?? null;
         $this->routeStations = array_map(
             static fn (array $routeStation): RouteStation => new RouteStation($routeStation),
             $attributes['routeStations'] ?? []
