@@ -9,6 +9,7 @@ use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\NetworkException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Exception\ResponseTimeoutException;
+use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
 use RensPhilipsen\NSApi\Exceptions\TimeoutException;
 use RensPhilipsen\NSApi\Exceptions\NotFoundException;
@@ -17,6 +18,7 @@ use RensPhilipsen\NSApi\Exceptions\FailedActionException;
 
 /**
  * @property \GuzzleHttp\ClientInterface $guzzle
+
  */
 trait MakesHttpRequests
 {
@@ -32,16 +34,58 @@ trait MakesHttpRequests
     public function get(string $uri, array $query = [], array $headers = [])
     {
         $options = ['headers' => $headers];
+        $query = $this->normalizeQuery($query);
 
         // Guzzle's query option, even when empty, replaces any query string in the URI.
         if ($query !== []) {
-            $options['query'] = array_map(
-                static fn ($value) => is_bool($value) ? ($value ? 'true' : 'false') : $value,
-                $query
-            );
+            $options['query'] = Query::build($query, PHP_QUERY_RFC3986, false);
         }
 
-        return $this->request('GET', $uri, $options);
+        if ($this->cache === null || $this->cacheTtl <= 0) {
+            return $this->request('GET', $uri, $options);
+        }
+
+        $baseUri = method_exists($this->guzzle, 'getConfig') ? (string) $this->guzzle->getConfig('base_uri') : '';
+        $key = 'nsapi:' . sha1(serialize([$baseUri, $uri, $options]));
+        $cached = $this->cache->get($key);
+
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $data = $this->request('GET', $uri, $options);
+
+        // Only cache JSON: anything else is an unexpected answer, such as an error page.
+        if (is_array($data)) {
+            $this->cache->put($key, $data, $this->cacheTtl);
+        }
+
+        return $data;
+    }
+
+    /**
+     * Send booleans as true/false, lists as repeated keys (a=1&a=2), and leave out nulls.
+     */
+    private function normalizeQuery(array $query): array
+    {
+        $normalized = [];
+
+        foreach ($query as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $value = array_values(array_filter($value, static fn ($item) => $item !== null));
+                $value = array_map(static fn ($item) => is_bool($item) ? ($item ? 'true' : 'false') : $item, $value);
+            } elseif (is_bool($value)) {
+                $value = $value ? 'true' : 'false';
+            }
+
+            $normalized[$key] = $value;
+        }
+
+        return $normalized;
     }
 
     /**

@@ -3,6 +3,8 @@
 namespace RensPhilipsen\NSApi\Tests;
 
 use GuzzleHttp\Client;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository as CacheRepository;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -10,6 +12,8 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use RensPhilipsen\NSApi\Exceptions\FailedActionException;
 use RensPhilipsen\NSApi\Exceptions\NotFoundException;
@@ -23,6 +27,8 @@ use RensPhilipsen\NSApi\Resources\Station;
 class NSApiResourcesTest extends TestCase
 {
     private const BASE = 'https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/';
+
+    private const STATIONS = 'https://gateway.apiportal.ns.nl/nsapp-stations/v2';
 
     private array $history = [];
 
@@ -67,6 +73,140 @@ class NSApiResourcesTest extends TestCase
 
         $this->api($body)->getStations(3);
         $this->assertSame(self::BASE . 'stations?limit=3', $this->uri());
+
+        $this->api($body)->getStations(5, 'utrecht', ['nl', 'd']);
+        $this->assertSame(self::BASE . 'stations?q=utrecht&countryCodes=nl%2Cd&limit=5', $this->uri());
+    }
+
+    public function test_the_ns_app_stations_api_can_be_used(): void
+    {
+        $client = new Client(['base_uri' => self::BASE, 'handler' => $this->stack(new Response(200, [], '{"payload":[]}'))]);
+
+        (new NSApi($client, null, null, null, self::STATIONS))->getStations(0, 'ut');
+
+        $this->assertSame(self::STATIONS . '?q=ut', $this->uri());
+    }
+
+    public function test_subclasses_that_skip_the_parent_constructor_still_work(): void
+    {
+        $api = new class(new Client(['base_uri' => self::BASE, 'handler' => $this->stack(new Response(200, [], '{"payload":[]}'))])) extends NSApi {
+            public function __construct(Client $client)
+            {
+                $this->guzzle = $client;
+            }
+        };
+
+        $this->assertSame([], $api->getStations());
+        $this->assertSame(self::BASE . 'stations', $this->uri());
+    }
+
+    public function test_it_sends_lists_as_repeated_parameters(): void
+    {
+        $this->api([])->getTrips('UT', 'ASD', ['disabledTransportModalities' => ['BUS', 'TRAM'], 'via' => null]);
+
+        $this->assertStringEndsWith(
+            'v3/trips?fromStation=UT&toStation=ASD&disabledTransportModalities=BUS&disabledTransportModalities=TRAM',
+            $this->uri()
+        );
+    }
+
+    public function test_it_plans_trips(): void
+    {
+        $result = $this->api(['trips' => [['uid' => 'a']]])->getTrips('UT', 'ASD', ['searchForArrival' => true]);
+
+        $this->assertSame(
+            'https://gateway.apiportal.ns.nl/reisinformatie-api/api/v3/trips?fromStation=UT&toStation=ASD&searchForArrival=true',
+            $this->uri()
+        );
+        $this->assertSame(['trips' => [['uid' => 'a']]], $result);
+    }
+
+    public function test_it_maps_journey_messages(): void
+    {
+        $message = ['id' => '1', 'head' => 'Werkzaamheden', 'type' => 'MAINTENANCE'];
+        $attributes = ['messages' => [$message], 'journeyDetailRef' => 'HARP_1'];
+
+        foreach ([new Departure($attributes), new Arrival($attributes)] as $journey) {
+            $this->assertSame([$message], $journey->messages);
+            $this->assertSame('HARP_1', $journey->journeyDetailRef);
+        }
+
+        $this->assertSame([], (new Departure([]))->messages);
+    }
+
+    public function test_it_caches_get_requests_when_enabled(): void
+    {
+        $client = new Client(['base_uri' => self::BASE, 'http_errors' => false, 'handler' => $this->stack(
+            new Response(200, [], '{"payload":{"n":1}}'),
+            new Response(200, [], '{"payload":{"n":2}}'),
+            new Response(200, [], '{"payload":{"n":3}}'),
+            new Response(500, [], 'down'),
+            new Response(200, [], '{"payload":{"n":4}}'),
+        )]);
+        $api = (new NSApi($client))->setCache(new CacheRepository(new ArrayStore()), 60);
+
+        $results = [$api->get('stations'), $api->get('stations')];
+        $this->assertSame([['n' => 1], ['n' => 1]], $results);
+        $this->assertSame(['n' => 2], $api->get('stations', ['q' => 'ut']));
+        $this->assertSame(['n' => 3], $api->setCache(null)->get('stations'));
+
+        $api->setCache(new CacheRepository(new ArrayStore()), 60);
+        try {
+            $api->get('stations');
+            $this->fail('Expected an exception.');
+        } catch (\Exception $exception) {
+            $this->assertSame(500, $exception->getCode());
+        }
+        $this->assertSame(['n' => 4], $api->get('stations'), 'errors are not cached');
+        $this->assertCount(5, $this->history);
+    }
+
+    public function test_the_cache_key_depends_on_the_endpoint_base_uri_and_exact_bytes(): void
+    {
+        $cache = new CacheRepository(new ArrayStore());
+        $one = new Client(['base_uri' => self::BASE, 'http_errors' => false, 'handler' => $this->stack(
+            new Response(200, [], '{"payload":[1]}'),
+            new Response(200, [], '{"payload":[2]}'),
+            new Response(200, [], '{"payload":[3]}'),
+            new Response(200, [], '{"payload":[4]}'),
+        )]);
+        $api = (new NSApi($one))->setCache($cache, 60);
+
+        $this->assertSame([1], $api->get('stations'));
+        $this->assertSame([2], $api->get('disruptions'));
+        $this->assertSame([3], $api->get('stations', ['q' => "Utr\xe9cht"]));
+        $this->assertSame([4], $api->get('stations', ['q' => "Zw\xf6lle"]));
+
+        $other = new Client(['base_uri' => 'https://other.test/v2/', 'http_errors' => false, 'handler' => $this->stack(
+            new Response(200, [], '{"payload":[5]}'),
+        )]);
+        $this->assertSame([5], (new NSApi($other))->setCache($cache, 60)->get('stations'));
+    }
+
+    public function test_unexpected_responses_are_not_cached(): void
+    {
+        $client = new Client(['base_uri' => self::BASE, 'http_errors' => false, 'handler' => $this->stack(
+            new Response(200, [], '<html>maintenance</html>'),
+            new Response(200, [], '{"payload":[]}'),
+        )]);
+        $api = (new NSApi($client))->setCache(new CacheRepository(new ArrayStore()), 60);
+
+        $this->assertSame('<html>maintenance</html>', $api->get('stations'));
+        $this->assertSame([], $api->get('stations'));
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_empty_or_null_config_values_use_the_defaults(): void
+    {
+        eval('function config($key = null, $default = null) { return $key === "nsapi.timeout" ? "" : null; }');
+
+        $client = (new \ReflectionProperty(NSApi::class, 'guzzle'))->getValue(new NSApi(null, 'secret'));
+        $config = (new \ReflectionProperty(Client::class, 'config'))->getValue($client);
+
+        $this->assertSame(self::BASE, (string) $config['base_uri']);
+        $this->assertSame(10.0, $config['connect_timeout']);
+        $this->assertSame(30.0, $config['timeout']);
     }
 
     public function test_it_keeps_a_query_string_in_the_uri(): void
@@ -182,8 +322,15 @@ class NSApiResourcesTest extends TestCase
     public function test_an_explicit_body_wins_over_the_payload(string $method): void
     {
         $this->api([])->{$method}('x', ['a' => 'b'], ['json' => ['c' => 'd']]);
-
         $this->assertSame('{"c":"d"}', (string) end($this->history)['request']->getBody());
+
+        $this->api([])->{$method}('x', ['a' => 'b'], ['body' => 'raw']);
+        $this->assertSame('raw', (string) end($this->history)['request']->getBody());
+
+        $this->api([])->{$method}('x', ['a' => 'b'], ['multipart' => [['name' => 'f', 'contents' => 'v']]]);
+        $request = end($this->history)['request'];
+        $this->assertStringStartsWith('multipart/form-data', $request->getHeaderLine('Content-Type'));
+        $this->assertStringNotContainsString('a=b', (string) $request->getBody());
     }
 
     public static function bodyMethods(): array
@@ -222,11 +369,11 @@ class NSApiResourcesTest extends TestCase
     }
 
     /**
-     * @param Response|\Throwable $result
+     * @param Response|\Throwable ...$results
      */
-    private function stack($result): HandlerStack
+    private function stack(...$results): HandlerStack
     {
-        $stack = HandlerStack::create(new MockHandler([$result]));
+        $stack = HandlerStack::create(new MockHandler($results));
         $stack->push(Middleware::history($this->history));
 
         return $stack;

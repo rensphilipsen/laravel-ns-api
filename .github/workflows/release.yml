@@ -32,11 +32,6 @@ jobs:
       - name: Run tests
         run: composer test
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true
-
       - name: Generate release checksums
         run: |
           git archive --format=tar.gz --output source.tar.gz "$GITHUB_REF_NAME"
@@ -45,4 +40,12 @@ jobs:
       - name: Attest release provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: checksums.txt
+          subject-path: source.tar.gz
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            source.tar.gz
+            checksums.txt
